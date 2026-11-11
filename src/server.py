@@ -287,6 +287,54 @@ async def close_instance(instance_id: str) -> bool:
     return success
 
 @section_tool("browser-management")
+async def list_orphaned_browsers() -> Dict[str, Any]:
+    """
+    List orphaned browsers (read-only; never kills anything).
+
+    An orphan is a tracked browser whose owning stealth-browser server process has
+    exited. Browsers owned by running servers (including other MCP sessions) are not
+    listed. Legacy entries without owner info are reported under `unknown_owner` and
+    cannot be cleaned up with cleanup_orphaned_browsers.
+
+    Returns:
+        Dict[str, Any]: `orphaned` entries (instance_id, owner_pid, browser_pid,
+        profile_browser_pids, user_data_dir, created_at), `unknown_owner` entries and
+        `stale_temp_profiles` (unused `uc_*` temp profiles older than BROWSER_ORPHAN_PROFILE_MAX_AGE).
+    """
+    return process_cleanup.list_orphaned_browsers()
+
+@section_tool("browser-management")
+async def cleanup_orphaned_browsers(
+    instance_ids: List[str],
+    confirm: bool = False,
+    include_stale_temp_profiles: bool = False,
+) -> Dict[str, Any]:
+    """
+    Kill and untrack orphaned browsers. DESTRUCTIVE.
+
+    IMPORTANT: Before calling this tool you MUST call list_orphaned_browsers, show the
+    list (instance ids, browser pids, profiles) to the user, and get their explicit
+    approval. Only pass instance ids the user approved, and set confirm=true only after
+    that approval. Never call this automatically.
+
+    Only entries whose owner server has exited are processed; anything owned by a
+    running server is skipped.
+
+    Args:
+        instance_ids (List[str]): Orphaned instance ids (from list_orphaned_browsers) approved by the user.
+        confirm (bool): Must be true, meaning the user explicitly approved this cleanup.
+        include_stale_temp_profiles (bool): Also delete the stale `uc_*` temp profiles reported by list_orphaned_browsers.
+
+    Returns:
+        Dict[str, Any]: Per-instance results (cleaned / skipped / failed) and removed temp profiles.
+    """
+    return process_cleanup.cleanup_orphaned_browsers(
+        instance_ids,
+        confirm=confirm,
+        include_stale_temp_profiles=include_stale_temp_profiles,
+    )
+
+@section_tool("browser-management")
 async def get_instance_state(instance_id: str) -> Optional[Dict[str, Any]]:
     """
     Get detailed state of a browser instance.

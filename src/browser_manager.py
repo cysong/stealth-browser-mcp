@@ -276,6 +276,10 @@ class BrowserManager:
         browser: Optional[Browser] = None
         proxy_forwarder: Optional[AuthenticatedProxyForwarder] = None
         try:
+            # Never take over (or kill) a browser that already uses this profile;
+            # report who holds it instead.
+            process_cleanup.check_profile_available(options.user_data_dir)
+
             platform_info = get_platform_info()
             proxy_config: Optional[ProxyConfig] = None
             launch_proxy_server: Optional[str] = None

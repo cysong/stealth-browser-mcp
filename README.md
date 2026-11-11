@@ -53,8 +53,8 @@ Bypass Cloudflare, antibot systems, and social media blocks with real browser in
 ## Features
 
 - **Antibot bypass** — Works on Cloudflare, Queue-It, and other protection systems that block traditional automation
-- **96 tools across 11 sections** — From basic navigation to advanced CDP function execution
-- **Modular loading** — Run the full 96-tool arsenal or a minimal 20-tool core; disable what you don't need
+- **98 tools across 11 sections** — From basic navigation to advanced CDP function execution
+- **Modular loading** — Run the full 98-tool arsenal or a minimal 22-tool core; disable what you don't need
 - **Pixel-accurate element cloning** — Extract complete elements with all CSS, DOM structure, events, and assets via CDP
 - **Network interception** — Inspect every request, response, header, and payload through your AI agent
 - **Dynamic hook system** — AI-generated Python functions that intercept and modify network traffic in real-time
@@ -158,12 +158,12 @@ Restart your MCP client and ask your agent:
 
 ## Modular Architecture
 
-Choose exactly what functionality you need. Run the full 96-tool suite or strip it down to 20 core tools.
+Choose exactly what functionality you need. Run the full 98-tool suite or strip it down to 22 core tools.
 
 | Mode | Tools | Use Case |
 |------|-------|----------|
-| **Full** (default) | 96 | Complete browser automation and debugging |
-| **Minimal** (`--minimal`) | 20 | Core browser automation only |
+| **Full** (default) | 98 | Complete browser automation and debugging |
+| **Minimal** (`--minimal`) | 22 | Core browser automation only |
 | **Custom** (`--disable-*`) | Your choice | Disable specific sections |
 
 ```bash
@@ -180,7 +180,10 @@ Use `--debug` or set `STEALTH_BROWSER_DEBUG=1` to enable verbose server diagnost
 - Override per instance with `spawn_browser(idle_timeout_seconds=...)`.
 - Disable idle reaping globally with `BROWSER_IDLE_TIMEOUT=0`.
 - Tune the background reaper cadence with `BROWSER_IDLE_REAPER_INTERVAL`.
-- Tune startup cleanup of abandoned temp profiles with `BROWSER_ORPHAN_PROFILE_MAX_AGE` (seconds).
+- Server startup never kills browsers or deletes profiles. Several MCP clients can each run their own server process side by side; every tracked browser in `~/.stealth_browser_pids.json` records its owner server (`owner_pid`), the file is updated with a locked merge, and a server only ever closes its own browsers (including on shutdown).
+- `spawn_browser(user_data_dir=...)` refuses to start on a profile that is already in use and explains who holds it (another running server, an orphan, or an untracked browser) instead of killing anything.
+- Browsers whose owner server exited are orphans. List them with `list_orphaned_browsers()`, show the list to the user, and only after explicit approval call `cleanup_orphaned_browsers(instance_ids=[...], confirm=true)`.
+- `BROWSER_ORPHAN_PROFILE_MAX_AGE` (seconds) sets the age at which unused `uc_*` temp profiles are reported as stale; they are only removed via `cleanup_orphaned_browsers(..., include_stale_temp_profiles=true)`.
 - Restrict local file uploads with `BROWSER_FILE_UPLOAD_ALLOWED_DIRS`.
 
 ### Browser Lifecycle Environment Variables
@@ -191,7 +194,7 @@ These are regular environment variables for the MCP server process itself. Set t
 |----------|---------|---------|
 | `BROWSER_IDLE_TIMEOUT` | `600` | Global idle timeout in seconds before an unused browser instance is auto-closed. Set `0` to disable idle reaping globally. |
 | `BROWSER_IDLE_REAPER_INTERVAL` | `60` | Background reaper check interval in seconds. |
-| `BROWSER_ORPHAN_PROFILE_MAX_AGE` | `21600` | Startup cleanup threshold in seconds for stale `uc_*` temp profiles that are not in use by live browser processes. Set `0` to disable this startup sweep. |
+| `BROWSER_ORPHAN_PROFILE_MAX_AGE` | `21600` | Age in seconds after which unused `uc_*` temp profiles are reported as stale by `list_orphaned_browsers()` (removed only via a confirmed `cleanup_orphaned_browsers(..., include_stale_temp_profiles=true)`). Set `0` to disable stale profile detection. |
 | `BROWSER_FILE_UPLOAD_ALLOWED_DIRS` | repo root | Directories that `file_upload()` may read from. Separate multiple roots with `;` on Windows or `:` on macOS/Linux. |
 | `STEALTH_BROWSER_DEBUG` | `0` | Enable verbose debug logging to `stderr` when set to `1`. |
 
@@ -283,6 +286,8 @@ Examples:
 | `navigate()` | Navigate to URLs |
 | `close_instance()` | Clean shutdown of browser |
 | `list_instances()` | Manage multiple sessions |
+| `list_orphaned_browsers()` | Read-only list of browsers left behind by exited server processes |
+| `cleanup_orphaned_browsers()` | Kill user-approved orphans (`confirm=true` required) |
 | `get_instance_state()` | Full browser state information |
 | `go_back()` | Navigate back in history |
 | `go_forward()` | Navigate forward in history |
@@ -461,8 +466,8 @@ Examples:
 | Network debugging | Full request/response inspection via AI | Basic |
 | API reverse engineering | Payload inspection through chat | Manual tools only |
 | Dynamic hook system | AI-generated Python functions for real-time interception | Not available |
-| Modular architecture | 11 sections, 20–96 tools | Fixed ~20 tools |
-| Total tools | 96 (customizable) | ~20 |
+| Modular architecture | 11 sections, 22–98 tools | Fixed ~20 tools |
+| Total tools | 98 (customizable) | ~20 |
 
 Tested on: LinkedIn, Instagram, Twitter/X, Amazon, banking portals, government sites, Cloudflare-protected APIs, Nike SNKRS, Ticketmaster, Supreme.
 
@@ -483,10 +488,16 @@ Use `python src/server.py --debug` or set `STEALTH_BROWSER_DEBUG=1`. Debug logs 
 Run with `--sandbox=false` or ensure your environment supports sandboxing. The server auto-detects root and container environments and adjusts accordingly.
 
 **Orphan Chromium processes or `uc_*` temp profiles accumulate on long-running hosts**
-The server now reaps idle browser instances automatically and performs startup cleanup of tracked orphan browser processes plus stale `uc_*` temp profiles. Set `BROWSER_IDLE_TIMEOUT=0` to disable idle reaping if you want fully manual browser lifetime management.
+The server reaps its own idle browser instances automatically. Browsers left behind by a server that exited uncleanly are never killed automatically (another MCP session may still be using a browser on the same machine); run `list_orphaned_browsers()`, review the list, then call `cleanup_orphaned_browsers(instance_ids=[...], confirm=true)` (optionally with `include_stale_temp_profiles=true`). Set `BROWSER_IDLE_TIMEOUT=0` to disable idle reaping if you want fully manual browser lifetime management.
+
+**`spawn_browser` says the `user_data_dir` is in use**
+Another browser already holds that profile. If it belongs to another running server, wait for that session to finish or use a different `user_data_dir`. If it is an orphan, review it with `list_orphaned_browsers()` and clean it up with explicit confirmation.
+
+**Upgrading from a version without `owner_pid` tracking**
+Older server versions killed every tracked browser at startup. Restart all running stealth-browser servers after upgrading so none of the old processes remain. Entries written by old versions show up as `unknown_owner` and are never cleaned up automatically.
 
 **Too many tools cluttering the AI chat**
-Use `--minimal` for 20 core tools, or selectively disable sections:
+Use `--minimal` for 22 core tools, or selectively disable sections:
 ```bash
 python src/server.py --disable-cdp-functions --disable-dynamic-hooks --disable-progressive-cloning
 ```
